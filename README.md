@@ -2,6 +2,10 @@
 
 An Android side-scrolling game for primary school children. A polar bear swims, eats seals and answers math questions for grades 1 to 6.
 
+## Install
+
+Download `PolarBearMath.apk` from the [latest release](https://github.com/noyades/polar-bear-math/releases/latest) on an Android phone (Android 8 or newer) and tap it. Android will ask you to allow installs from your browser or file app.
+
 ## How it plays
 
 - Drag to swim. Every 5 seals brings up a math question, and 5 right answers win the stage.
@@ -38,3 +42,7 @@ Open the folder in Android Studio, or with JDK 17 and the Android SDK (platform 
 The app is written to `app/build/outputs/apk/debug/app-debug.apk` and needs Android 8 or newer.
 
 If antivirus software scans web traffic and Gradle reports a certificate error on Windows, set `JAVA_TOOL_OPTIONS` to `-Djavax.net.ssl.trustStoreType=Windows-ROOT`.
+
+## License
+
+[MIT](LICENSE)
