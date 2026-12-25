@@ -1,0 +1,6 @@
+<resources>
+    <color name="sea">#0B3B57</color>
+    <style name="GameTheme" parent="android:Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/sea</item>
+    </style>
+</resources>
