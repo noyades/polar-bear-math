@@ -12,7 +12,14 @@ Download `PolarBearMath.apk` from the [latest release](https://github.com/noyade
 - A wrong answer brings out the stage's villain: orca, walrus, giant squid, Greenland shark or giant crab.
 - Traps (nets, hooks and sea mines) appear from stage 3.
 - Every 10 seals earn a bonus: a shield, fast swimming or double seals.
-- After every fifth stage there is a cartoon boxing match against a parody of Donald Trump.
+- Every stage ends in a slapstick boss fight: duck under high attacks, jump over low ones, then hit back. A right math answer is a power move. The bear fights in his opponent's style:
+  - Joseph Stalin: wrestling
+  - Adolf Hitler: fencing
+  - Donald Trump: boxing
+  - Mao Zedong: kung fu
+  - Kim Jong Un: taekwondo
+
+The bosses are cartoon parodies of public figures, there to be laughed at and beaten by a polar bear. The game has no Nazi symbols and endorses none of them.
 
 The game works offline, asks for no permissions and collects nothing.
 

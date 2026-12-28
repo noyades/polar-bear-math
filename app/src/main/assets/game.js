@@ -34,8 +34,26 @@
     { id: 'fast', text: 'Bonus! Fast swimming', secs: 15 },
     { id: 'double', text: 'Bonus! Seals count double', secs: 15 }
   ];
-  // Boss boxing match, after every fifth stage. Times are in seconds.
-  const BOSS = { name: 'Donald Trump', every: 5, health: 18, hearts: 5, windup: 0.75, open: 1.3, hitsPerQuestion: 5, powerPunch: 3 };
+  // A boss fight ends every stage. Times are in seconds.
+  // High attacks must be ducked and low ones jumped. combo: attacks in a row before he tires;
+  // rage: one more attack per combo once he is below half health.
+  const FIGHT = { hearts: 5, open: 1.35, hitsPerQuestion: 5, powerPunch: 3 };
+  const BOSSES = [
+    { id: 'stalin', name: 'Joseph Stalin', style: 'wrestling', health: 12, windup: 0.95, combo: 1, moves: ['low', 'high'], sky: ['#1d2b3f', '#a9b7c4'] },
+    { id: 'hitler', name: 'Adolf Hitler', style: 'fencing', health: 12, windup: 0.85, combo: 2, moves: ['high', 'high', 'low'], sky: ['#2b2f38', '#b99a7a'] },
+    { id: 'trump', name: 'Donald Trump', style: 'boxing', health: 15, windup: 0.7, combo: 1, rage: true, moves: ['high', 'high', 'low'], sky: ['#151a46', '#e27a6e'] },
+    { id: 'mao', name: 'Mao Zedong', style: 'kung fu', health: 14, windup: 0.75, combo: 2, rage: true, moves: ['low', 'high'], sky: ['#3a1f3f', '#f0a35e'] },
+    { id: 'kim', name: 'Kim Jong Un', style: 'taekwondo', health: 15, windup: 0.7, combo: 3, moves: ['high', 'low'], sky: ['#0f2f3a', '#7fc4b4'] }
+  ];
+  // The bear fights in the same style as his opponent. attack: the button; power: his special move.
+  const BEAR_MOVES = {
+    wrestling: { attack: 'Grab', power: 'Power slam' },
+    fencing: { attack: 'Lunge', power: 'Super lunge' },
+    boxing: { attack: 'Punch', power: 'Power punch' },
+    'kung fu': { attack: 'Kick', power: 'Flying kick' },
+    taekwondo: { attack: 'Kick', power: 'Spinning kick' }
+  };
+  const bossFor = (stage) => BOSSES[(stage - 1) % BOSSES.length];
   const sealSpeedFor = (stage) => 90 + Math.min(stage, 8) * 18;
 
   const $ = (id) => document.getElementById(id);
@@ -141,6 +159,7 @@
     if (e.key === 'Escape') back();
     if (state === 'boss' && !e.repeat) {
       if (e.key === 'ArrowDown') duck();
+      if (e.key === 'ArrowUp') jump();
       if (e.key === ' ' || e.key === 'ArrowRight') { e.preventDefault(); punch(); }
     }
   });
@@ -165,7 +184,7 @@
 
   function hud() {
     const n = (count, total, on, off) => on.repeat(count) + off.repeat(total - count);
-    $('stageChip').textContent = fight ? `Grade ${grade}, boss match` : `Grade ${grade}, Stage ${stage}`;
+    $('stageChip').textContent = fight ? `Grade ${grade}, ${fight.practice ? 'practice fight' : `Stage ${stage} boss`}` : `Grade ${grade}, Stage ${stage}`;
     $('starChip').innerHTML = n(correct, ANSWERS_PER_STAGE, '<span class="star on">\u2605</span>', '<span class="star">\u2605</span>');
     $('starChip').setAttribute('aria-label', `${correct} of ${ANSWERS_PER_STAGE} questions right`);
     $('sealChip').innerHTML = 'Seals ' + n(eaten, SEALS_PER_QUESTION, '<span class="pip on"></span>', '<span class="pip"></span>');
@@ -228,8 +247,8 @@
     screen(`<h1>Polar Bear Math</h1>
       <p>Drag to swim and eat seals. Every ${SEALS_PER_QUESTION} seals, answer a math question. Get ${ANSWERS_PER_STAGE} right to win the stage. Every ${SEALS_PER_BONUS} seals earn a bonus.</p>
       <div class="grid">${[1, 2, 3, 4, 5, 6].map(btn).join('')}</div>
-      <button class="btn" id="boss">Practice the boss match</button>`);
-    $('boss').addEventListener('click', () => { stage = 1; startBoss(true); });
+      <button class="btn" id="boss">Practice a boss fight</button>`);
+    $('boss').addEventListener('click', pickBoss);
     onTap('[data-g]', (b) => {
       grade = Number(b.dataset.g);
       store.set('grade', grade);
@@ -307,15 +326,17 @@
     });
   }
 
-  // ---- Boss boxing match ----
+  // ---- Boss fights ----
   function startBoss(practice) {
-    fight = { practice, lap: Math.max(0, Math.floor(stage / BOSS.every) - 1), hearts: BOSS.hearts, health: BOSS.health, phase: 'guard', t: 2.6,
-      duck: 0, rest: 0, punch: 0, power: 0, stun: 0, hurt: 0, landed: 0, openHits: 0, note: '', noteT: 0 };
+    const boss = bossFor(stage);
+    fight = { boss, bear: BEAR_MOVES[boss.style], practice, lap: Math.floor((stage - 1) / BOSSES.length), hearts: FIGHT.hearts, health: boss.health, phase: 'guard', t: 2.8,
+      move: 'high', combo: 0, duck: 0, jump: 0, low: 0, air: 0, rest: 0, punch: 0, power: 0, stun: 0, hurt: 0, landed: 0, openHits: 0, ask: 0, note: '', noteT: 0 };
     seals = []; traps = []; blood = []; bubbles = []; foe = null;
     $('hud').hidden = false;
     ring();
     hud();
-    toast(`Boss match! Bear against ${BOSS.name}`, 2000);
+    $('punch').textContent = fight.bear.attack;
+    toast(`${boss.name}! Style: ${boss.style}`, 2200);
   }
 
   function ring() {
@@ -327,16 +348,20 @@
 
   function say(text) { fight.note = text; fight.noteT = 0.8; }
 
-  function duck() {
-    const f = fight;
-    if (state !== 'boss' || paused || f.duck > 0 || f.rest > 0 || f.stun > 0 || f.punch > 0) return;
-    // Ducking on the warning keeps the bear down until the punch has passed.
-    f.duck = f.phase === 'windup' ? f.t + 0.3 : 0.6;
+  // kind is 'duck' or 'jump'. Changing your mind during the warning is allowed.
+  function dodge(kind) {
+    const f = fight, other = kind === 'duck' ? 'jump' : 'duck';
+    if (state !== 'boss' || paused || f[kind] > 0 || f.stun > 0 || f.punch > 0) return;
+    if (f.phase !== 'windup' && (f.rest > 0 || f[other] > 0)) return;
+    f[other] = 0;
+    // A dodge made on the warning lasts until the attack has passed.
+    f[kind] = f.phase === 'windup' ? f.t + 0.3 : 0.6;
   }
+  const duck = () => dodge('duck'), jump = () => dodge('jump');
 
   function punch() {
     const f = fight;
-    if (state !== 'boss' || paused || f.duck > 0 || f.punch > 0 || f.stun > 0 || f.phase === 'down' || f.phase === 'lost') return;
+    if (state !== 'boss' || paused || f.duck > 0 || f.jump > 0 || f.punch > 0 || f.stun > 0 || f.phase === 'down' || f.phase === 'lost') return;
     f.punch = 0.26;
     if (f.phase !== 'open') { sfx.block(); say('Blocked!'); return; }
     f.health--;
@@ -347,7 +372,7 @@
     if (f.health <= 0) { knockOut(); return; }
     // Three hits and the guard goes back up.
     if (f.openHits >= 3) { f.phase = 'guard'; f.t = 0.9; }
-    if (f.landed % BOSS.hitsPerQuestion === 0) f.ask = 0.3;
+    if (f.landed % FIGHT.hitsPerQuestion === 0) f.ask = 0.3;
   }
 
   function knockOut() { fight.phase = 'down'; fight.t = 2; fight.ask = 0; sfx.win(); }
@@ -356,6 +381,7 @@
     const f = fight;
     f.hearts--;
     f.stun = 0.5;
+    f.duck = f.jump = 0;
     shake = 0.25;
     sfx.punch();
     if (f.hearts <= 0) { f.phase = 'lost'; f.t = 1.6; f.ask = 0; sfx.caught(); }
@@ -363,65 +389,82 @@
 
   function askBoss() {
     $('fight').hidden = true;
-    quiz('Get this right for a power punch!', (ok) => [ok ? 'Power punch!' : 'Back to the ring', () => {
+    quiz(`Get this right for a ${fight.bear.power.toLowerCase()}!`, (ok) => [ok ? `${fight.bear.power}!` : 'Back to the ring', () => {
       const f = fight;
       ring();
       f.phase = 'guard';
       f.t = 1.3;
-      f.duck = f.punch = 0;
+      f.duck = f.jump = f.punch = 0;
       if (!ok) { loseHeart(); say('Ouch!'); return; }
       f.power = f.punch = 0.5;
       f.hurt = 0.6;
-      f.health -= BOSS.powerPunch;
+      f.health -= FIGHT.powerPunch;
       shake = 0.35;
       sfx.punch();
-      say('Pow!');
+      say(`${f.bear.power}!`);
       if (f.health <= 0) knockOut();
     }]);
   }
 
   function endBoss(won) {
-    const f = fight;
+    const f = fight, name = f.boss.name;
     state = 'win';
     $('fight').hidden = true;
-    if (won) store.set('bosses', store.get('bosses', 0) + 1);
+    const newTrap = TRAPS.find((t) => t.from === stage + 1);
+    const ahead = f.practice ? '' : ` Next stage: faster seals, ${newTrap ? newTrap.name + ' to dodge, ' : ''}and watch out for the ${villainFor(stage + 1).name}!`;
     screen(won
-      ? `<h1>The bear wins!</h1><p>${BOSS.name} is seeing stars. The bear is the champion of the Arctic!</p><div class="row">${f.practice ? '<button class="btn main" id="again">Fight again</button>' : `<button class="btn main" id="next">Stage ${stage + 1}</button>`}<button class="btn" id="menu">Change grade</button></div>`
-      : `<h1>Knocked out!</h1><p>Wait for the red sign, duck under the punch, then hit back while he is tired.</p><div class="row"><button class="btn main" id="again">Fight again</button><button class="btn" id="menu">Change grade</button></div>`);
+      ? `<h1>The bear wins!</h1><p>${name} is seeing stars.${ahead}</p><div class="row">${f.practice ? '<button class="btn main" id="again">Fight again</button>' : `<button class="btn main" id="next">Stage ${stage + 1}</button>`}<button class="btn" id="menu">Main menu</button></div>`
+      : `<h1>${name} won this time!</h1><p>Duck under high attacks and jump over low ones. Then hit back while he is tired.</p><div class="row"><button class="btn main" id="again">Fight again</button><button class="btn" id="menu">Main menu</button></div>`);
     if ($('next')) $('next').addEventListener('click', () => startStage(stage + 1));
     if ($('again')) $('again').addEventListener('click', () => startBoss(f.practice));
     $('menu').addEventListener('click', showMenu);
   }
 
+  function pickBoss() {
+    screen(`<h2>Who will the bear fight?</h2><div class="grid">${BOSSES.map((b, i) => `<button class="btn" data-b="${i}">${b.name}<small>${b.style[0].toUpperCase() + b.style.slice(1)}</small></button>`).join('')}<button class="btn" id="menu">Back</button></div>`);
+    onTap('[data-b]', (b) => { stage = Number(b.dataset.b) + 1; startBoss(true); });
+    $('menu').addEventListener('click', showMenu);
+  }
+
+  function windUp(first) {
+    const f = fight, b = f.boss;
+    f.move = b.moves[Math.floor(Math.random() * b.moves.length)];
+    f.phase = 'windup';
+    f.t = Math.max(0.42, b.windup * (first ? 1 : 0.8) - f.lap * 0.06 - (f.health <= b.health / 2 ? 0.08 : 0)) + (grade <= 2 ? 0.25 : 0);
+    sfx.warn();
+  }
+
   function stepBoss(dt) {
-    const f = fight;
-    if (f.duck > 0) { f.duck -= dt; if (f.duck <= 0) f.rest = 0.3; }
+    const f = fight, b = f.boss;
+    for (const k of ['duck', 'jump']) if (f[k] > 0) { f[k] -= dt; if (f[k] <= 0) { f[k] = 0; f.rest = 0.3; } }
     for (const k of ['rest', 'punch', 'power', 'stun', 'hurt', 'noteT']) f[k] = Math.max(0, f[k] - dt);
+    f.low += ((f.duck > 0 ? 1 : 0) - f.low) * Math.min(1, dt * 22);
+    // The bear leaves the ice just before the attack arrives.
+    f.air += ((f.jump > 0 && (f.phase !== 'windup' || f.t < 0.16) ? 1 : 0) - f.air) * Math.min(1, dt * 18);
     if (f.ask > 0) { f.ask -= dt; if (f.ask <= 0) { f.ask = 0; askBoss(); } return; }
     f.t -= dt;
     if (f.t > 0) return;
     if (f.phase === 'down' || f.phase === 'lost') endBoss(f.phase === 'down');
-    else if (f.phase === 'guard') {
-      f.phase = 'windup';
-      // He speeds up once he is losing.
-      f.t = Math.max(0.42, BOSS.windup - f.lap * 0.08 - (f.health <= BOSS.health / 2 ? 0.2 : 0)) + (grade <= 2 ? 0.25 : 0);
-      sfx.warn();
-    } else if (f.phase === 'windup') { f.phase = 'swing'; f.t = 0.12; }
+    else if (f.phase === 'guard') { f.combo = b.combo + (b.rage && f.health <= b.health / 2 ? 1 : 0); windUp(true); }
+    else if (f.phase === 'windup') { f.phase = 'swing'; f.t = 0.14; }
     else if (f.phase === 'swing') {
-      if (f.duck > 0) { f.phase = 'open'; f.t = BOSS.open; f.openHits = 0; say('Now punch!'); sfx.dodge(); }
-      else { f.phase = 'back'; f.t = 0.2; say('Ouch!'); loseHeart(); }
-    } else { f.phase = 'guard'; f.t = rand(0.5, 1.3); }
+      if ((f.move === 'high' ? f.duck : f.jump) > 0) {
+        f.duck = f.jump = f.rest = 0;
+        sfx.dodge();
+        if (--f.combo > 0) windUp(false);
+        else { f.phase = 'open'; f.t = FIGHT.open; f.openHits = 0; say(`Now ${f.bear.attack.toLowerCase()}!`); }
+      } else { f.phase = 'back'; f.t = 0.25; say('Ouch!'); loseHeart(); }
+    } else { f.phase = 'guard'; f.t = rand(0.5, 1.2); }
   }
 
   function winStage() {
     state = 'win';
-    const newTrap = TRAPS.find((t) => t.from === stage + 1);
+    const boss = bossFor(stage);
     store.set('best' + grade, Math.max(store.get('best' + grade, 0), stage));
     sfx.win();
-    const boss = stage % BOSS.every === 0;
-    screen(`<h1>Stage ${stage} won!</h1><p>You answered ${ANSWERS_PER_STAGE} questions right. ${boss ? `Now for the boss: a boxing match with ${BOSS.name}!</p>` : `Next stage: faster seals, ${newTrap ? newTrap.name + ' to dodge, ' : ''}and watch out for the ${villainFor(stage + 1).name}!</p>`}
-      <div class="row"><button class="btn main" id="next">${boss ? 'Boss match' : `Stage ${stage + 1}`}</button><button class="btn" id="menu">Change grade</button></div>`);
-    $('next').addEventListener('click', () => (boss ? startBoss(false) : startStage(stage + 1)));
+    screen(`<h1>Stage ${stage} won!</h1><p>You answered ${ANSWERS_PER_STAGE} questions right. Now for the boss: ${boss.name}! His style is ${boss.style}.</p>
+      <div class="row"><button class="btn main" id="next">Boss fight</button><button class="btn" id="menu">Change grade</button></div>`);
+    $('next').addEventListener('click', () => startBoss(false));
     $('menu').addEventListener('click', showMenu);
   }
 
@@ -475,7 +518,7 @@
     if (!on && state === 'quiz') { panel.replaceChildren(...heldQuestion); heldQuestion = null; return; }
     if (!on) { overlay.hidden = true; holdBear(); return; }
     if (state === 'quiz') { heldQuestion = [...panel.childNodes]; panel.replaceChildren(); }
-    screen(`<h1>Paused</h1><div class="row"><button class="btn main" id="resume">${state === 'quiz' ? 'Back to the question' : state === 'boss' ? 'Keep boxing' : 'Keep swimming'}</button><button class="btn" id="menu">Change grade</button></div>`);
+    screen(`<h1>Paused</h1><div class="row"><button class="btn main" id="resume">${state === 'quiz' ? 'Back to the question' : state === 'boss' ? 'Keep fighting' : 'Keep swimming'}</button><button class="btn" id="menu">Change grade</button></div>`);
     $('resume').addEventListener('click', () => setPaused(false));
     $('menu').addEventListener('click', showMenu);
   }
@@ -491,6 +534,7 @@
   window.gameBack = back;
 
   $('duck').addEventListener('pointerdown', duck);
+  $('jump').addEventListener('pointerdown', jump);
   $('punch').addEventListener('pointerdown', punch);
   $('pause').addEventListener('click', () => setPaused(true));
   $('mute').addEventListener('click', () => { muted = !muted; store.set('muted', muted); hud(); });
@@ -981,72 +1025,239 @@
     ell(x2 - 6, y2 - 8, 9 * size, 6 * size, -0.4, 'rgba(255,255,255,.35)');
   }
 
+  // What the bear wears, drawn inside his body outline. y is the middle of his body.
+  const OUTFITS = {
+    wrestling(y) {
+      ctx.fillStyle = '#c62f3b'; ctx.fillRect(-70, y + 6, 140, 90);
+      poly([[-30, y + 8], [-34, y - 80], [-16, y - 80], [-8, y + 8]], '#c62f3b'); poly([[18, y + 8], [22, y - 80], [40, y - 80], [40, y + 8]], '#c62f3b');
+      ctx.fillStyle = '#fff'; ctx.fillRect(-70, y + 8, 140, 5);
+    },
+    fencing(y) {
+      ctx.fillStyle = '#e9eef2'; ctx.fillRect(-70, y - 90, 140, 170);
+      line('#b7c3cc', 3, [[18, y - 70], [24, y + 70]]);
+      for (let i = 0; i < 5; i++) ell(28, y - 42 + i * 20, 3, 3, 0, '#8fa0ac');
+      poly([[-70, y + 34], [70, y + 34], [70, y + 44], [-70, y + 44]], '#2456a6');
+    },
+    boxing(y) { ctx.fillStyle = '#2456a6'; ctx.fillRect(-70, y + 36, 140, 60); ctx.fillStyle = '#fff'; ctx.fillRect(-70, y + 32, 140, 8); },
+    'kung fu'(y) {
+      ctx.fillStyle = '#e0a92e'; ctx.fillRect(-70, y - 90, 140, 180);
+      poly([[2, y - 80], [40, y - 80], [24, y - 30]], '#fffdf6');
+      line('#7a2418', 4, [[24, y - 30], [24, y + 40]]);
+      for (let i = 0; i < 3; i++) line('#7a2418', 5, [[14, y - 18 + i * 18], [34, y - 18 + i * 18]]);
+      ctx.fillStyle = '#a3222b'; ctx.fillRect(-70, y + 34, 140, 15);
+    },
+    taekwondo(y) {
+      ctx.fillStyle = '#fbfbf8'; ctx.fillRect(-70, y - 90, 140, 180);
+      line('#1f56b5', 8, [[-6, y - 74], [26, y - 14], [4, y + 34]]); line('#1f56b5', 8, [[48, y - 66], [26, y - 14]]);
+      ctx.fillStyle = '#1f56b5'; ctx.fillRect(-70, y + 32, 140, 13);
+      poly([[18, y + 38], [28, y + 38], [38, y + 72], [27, y + 74]], '#1f56b5'); poly([[14, y + 38], [24, y + 38], [12, y + 74], [2, y + 70]], '#1f56b5');
+    }
+  };
+
   // Feet at 0, 0, facing right.
   function drawBearBoxer(f) {
-    const fur = '#f7f4e9', shade = '#e2dfcf', low = clamp(f.duck * 6, 0, 1) * 74, bob = Math.sin(time * 5) * 3;
-    const out = f.punch > 0 ? Math.sin(Math.min(1, f.punch / (f.power > 0 ? 0.5 : 0.26)) * Math.PI) : 0;
-    ell(-30, -14, 24, 20, 0, shade); ell(28, -14, 24, 20, 0, fur);
-    ell(-34, -4, 28, 11, 0, shade); ell(34, -4, 28, 11, 0, fur);
-    arm(20, -128 + low, 66, -158 + low + bob, shade, '#a3222b', 1);
-    ell(0, -92 + low * 0.55, 60, 74 - low * 0.35, 0, fur);
-    ell(10, -84 + low * 0.55, 38, 50 - low * 0.3, 0, '#fffdf6');
-    ctx.fillStyle = '#2456a6'; ctx.beginPath(); ctx.ellipse(0, -42 + low * 0.2, 58, 34, 0, 0, Math.PI); ctx.fill();
-    ctx.fillRect(-58, -54 + low * 0.2, 116, 14);
-    ctx.fillStyle = '#fff'; ctx.fillRect(-59, -58 + low * 0.2, 118, 8);
+    const fur = '#f7f4e9', shade = '#e2dfcf', style = f.boss.style, low = f.low * 74, bob = Math.sin(time * 5) * 3, big = f.power > 0;
+    const part = f.punch > 0 ? 1 - Math.min(1, f.punch / (big ? 0.5 : 0.26)) : 0, out = f.punch > 0 ? Math.sin(part * Math.PI) : 0;
+    const kicks = style === 'kung fu' || style === 'taekwondo', boxing = style === 'boxing', spin = big && style === 'taekwondo',
+      // The spinning kick turns first and only then kicks
+      kick = !kicks ? 0 : spin ? Math.sin(clamp((part - 0.3) / 0.7, 0, 1) * Math.PI) : out, alt = f.landed % 2;
+    const sleeve = { fencing: '#e9eef2', 'kung fu': '#e0a92e', taekwondo: '#fbfbf8' }[style] || fur, sleeve2 = { fencing: '#cfd8de', 'kung fu': '#bd8a1c', taekwondo: '#dcdcd6' }[style] || shade;
+    const legs = { 'kung fu': '#2b2b30', taekwondo: '#eeeee9', fencing: '#dfe6ea' }[style], hand = boxing ? '#d8303c' : fur, hand2 = boxing ? '#a3222b' : shade, size = boxing ? 1 : 0.85;
+    ctx.save();
+    // Whole-body moves
+    if (style === 'fencing') ctx.translate(out * (big ? 24 : 14), 0);
+    if (style === 'wrestling') ctx.translate(out * 46, 0);
+    if (kicks && big) { ctx.translate(out * 62, -out * (style === 'kung fu' ? 72 : 34)); if (spin && part > 0.06 && part < 0.3) ctx.scale(-1, 1); }
+    ctx.rotate(-kick * 0.22 + (style === 'fencing' ? out * 0.12 : 0));
+    // Legs
+    ell(-30, -14, 24, 20, 0, legs || shade); ell(-34, -4, 28, 11, 0, shade);
+    if (kick > 0.08) {
+      const tx = 40 + kick * (big ? 128 : 136), ty = -34 - kick * (alt || big ? 132 : 72);
+      line(legs, 40, [[12, -52], [tx, ty]]); ell(tx + 12, ty - 2, 17, 28, 0.25, fur); ell(tx + 22, ty - 2, 6, 14, 0.25, '#cdb9ab');
+    } else { const step = style === 'fencing' ? out * 30 : 0; ell(28 + step, -14, 24, 20, 0, legs || fur); ell(34 + step, -4, 28, 11, 0, fur); }
+    // Far arm
+    if (style === 'wrestling') arm(20, -128 + low, 70 + out * 74, -168 + low + bob + out * 14, sleeve2, hand2, size);
+    else if (style === 'fencing') arm(-16, -128 + low, -62, -92 + low, sleeve2, hand2, size);
+    else if (kicks) arm(20, -128 + low, 74 - kick * 40, -150 + low + bob, sleeve2, hand2, size);
+    else arm(20, -128 + low, 66, -158 + low + bob, sleeve2, hand2, size);
+    // Body and outfit
+    const by = -92 + low * 0.55, bh = 74 - low * 0.35;
+    ell(0, by, 60, bh, 0, fur);
+    ell(10, by + 8, 38, 50 - low * 0.3, 0, '#fffdf6');
+    ctx.save(); ctx.beginPath(); ctx.ellipse(0, by, 60, bh, 0, 0, TAU); ctx.clip(); OUTFITS[style](by); ctx.restore();
+    // Head
     const hy = -196 + low + bob;
     ell(-12, hy - 34, 14, 14, 0, shade); ell(-12, hy - 33, 7, 7, 0, '#cdb9ab');
     ell(14, hy, 44, 39, 0, fur);
     ell(22, hy - 35, 14, 14, 0, fur); ell(22, hy - 34, 7, 7, 0, '#cdb9ab');
+    if (style === 'kung fu') {
+      const w = Math.sin(time * 6) * 6;
+      ctx.save(); ctx.beginPath(); ctx.ellipse(14, hy, 44, 39, 0, 0, TAU); ctx.clip(); ctx.fillStyle = '#c62f3b'; ctx.fillRect(-40, hy - 28, 110, 11); ctx.restore();
+      poly([[-26, hy - 25], [-62, hy - 30 + w], [-58, hy - 18 + w], [-27, hy - 17]], '#c62f3b'); poly([[-26, hy - 20], [-54, hy - 6 - w], [-46, hy + 3 - w], [-26, hy - 14]], '#a3222b');
+    }
     ell(48, hy + 9, 27, 18, 0, '#fffdf6'); ell(71, hy + 2, 9, 7, 0, '#1b2229');
-    if (f.stun > 0 || f.phase === 'lost') { ctx.strokeStyle = '#1b2229'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(24, hy - 14); ctx.lineTo(36, hy - 4); ctx.moveTo(36, hy - 14); ctx.lineTo(24, hy - 4); ctx.stroke(); }
+    if (f.stun > 0 || f.phase === 'lost') { line('#1b2229', 4, [[24, hy - 14], [36, hy - 4]]); line('#1b2229', 4, [[36, hy - 14], [24, hy - 4]]); }
     else { ell(31, hy - 9, 5, 6, 0, '#1b2229'); ell(33, hy - 11, 1.8, 1.8, 0, '#fff'); }
-    arm(-4, -128 + low, 58 + out * 108, -140 + low + bob - out * 48, fur, '#d8303c', 1 + (f.power > 0 ? 0.5 : 0));
+    // Near arm
+    let hx = 58, ay = -140 + low + bob;
+    if (style === 'wrestling') { hx = 74 + out * 74; ay = -118 + low - bob; }
+    else if (style === 'fencing') { hx = 52 + out * 18; ay = -122 + low + bob - out * 26; }
+    else if (kicks) { hx = 62 - kick * 74; ay = -122 + low - bob + kick * 20; }
+    else { hx += out * 108; ay -= out * 48; }
+    if (style === 'fencing') {
+      const k = Math.sin(time * 40) * out * (big ? 7 : 2), tx = hx + 72 + out * 4, ty = ay - 34 + out * (alt ? 8 : 34);
+      ctx.strokeStyle = '#d9e2e8'; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(hx, ay); ctx.quadraticCurveTo((hx + tx) / 2, (ay + ty) / 2 - out * (big ? 44 : 24), tx, ty + k); ctx.stroke();
+      ell(tx, ty + k, 8, 7, 0, '#c98f52');
+    }
+    arm(-4, -128 + low, hx, ay, sleeve, hand, size + (boxing && big ? 0.5 : 0));
+    if (style === 'fencing') ell(hx + 14, ay, 7, 19, -0.15, '#d8b24a');
+    ctx.restore();
   }
 
+  // How each opponent looks. hands: bare-hand colour is the skin unless gloves are given.
+  const LOOKS = {
+    stalin: { coat: '#8d8f78', dark: '#6d6f5b', legs: '#4b5146', shoes: '#1d1a18', skin: '#e2aa84', shade: '#c98d68', wide: 1.1 },
+    hitler: { coat: '#8a6a45', dark: '#6a4f32', legs: '#55452f', shoes: '#1d1a18', skin: '#ecc1a0', shade: '#d3a07c', wide: 0.9 },
+    trump: { coat: '#1f2f57', dark: '#16223f', legs: '#1b294c', shoes: '#15171b', skin: '#f0b183', shade: '#dc9a6c', gloves: '#2f6fd0', wide: 1 },
+    mao: { coat: '#7f8b95', dark: '#626d77', legs: '#6b7680', shoes: '#1c1d20', skin: '#e6b78f', shade: '#cf9b72', wide: 1.08 },
+    kim: { coat: '#f4f3ee', dark: '#d6d5cd', legs: '#e6e5de', shoes: '#e2b28c', skin: '#ebbd98', shade: '#d6a27a', wide: 1.16 }
+  };
+
+  // Hair, face and clothes details. x, y is the middle of the head.
+  const line = (color, width, pts) => { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.stroke(); };
+  const curve = (color, start, curves) => { ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(start[0], start[1]); curves.forEach((c) => ctx.quadraticCurveTo(c[0], c[1], c[2], c[3])); ctx.fill(); };
+  const DETAILS = {
+    stalin: {
+      chest(sag) {
+        poly([[-32, -178 + sag], [12, -178 + sag], [8, -160 + sag], [-28, -160 + sag]], '#6d6f5b');
+        line('#6d6f5b', 3, [[-10, -160 + sag], [-10, -66]]);
+        for (let i = 0; i < 4; i++) ell(-10, -146 + sag + i * 20, 4, 4, 0, '#d8c37a');
+        ctx.fillStyle = '#4a3423'; ctx.fillRect(-58, -76, 116, 13); ctx.fillStyle = '#d8c37a'; ctx.fillRect(-19, -79, 20, 19);
+      },
+      head(x, y) {
+        curve('#4a4744', [x + 38, y + 4], [[x + 50, y - 40, x + 12, y - 52], [x - 22, y - 60, x - 36, y - 32], [x - 10, y - 26, x + 10, y - 28], [x + 24, y - 22, x + 26, y - 2], [x + 30, y + 6, x + 38, y + 4]]);
+        line('#6d6965', 3, [[x - 24, y - 40], [x + 6, y - 46], [x + 32, y - 26]]);
+        line('#35312e', 7, [[x - 34, y - 13], [x - 17, y - 16]]); line('#35312e', 7, [[x + 1, y - 16], [x + 18, y - 12]]);
+      },
+      lip(x, y) { curve('#3f3a36', [x - 42, y + 22], [[x - 30, y + 6, x - 9, y + 11], [x + 12, y + 6, x + 24, y + 22], [x + 8, y + 24, x - 9, y + 19], [x - 26, y + 25, x - 42, y + 22]]); }
+    },
+    hitler: {
+      chest(sag) {
+        poly([[-28, -174 + sag], [12, -174 + sag], [-9, -118]], '#e9e2cf');
+        poly([[-14, -172 + sag], [-3, -172 + sag], [-2, -128], [-9, -116], [-15, -128]], '#1d1a18');
+        poly([[-30, -174 + sag], [-10, -112], [-38, -134]], '#6a4f32'); poly([[14, -174 + sag], [-8, -112], [26, -134]], '#6a4f32');
+        ctx.fillStyle = '#3b2a1b'; ctx.fillRect(-50, -76, 100, 11);
+      },
+      head(x, y) {
+        curve('#1f1a18', [x + 38, y + 2], [[x + 48, y - 40, x + 8, y - 50], [x - 30, y - 54, x - 40, y - 26], [x - 44, y - 12, x - 34, y - 6], [x - 26, y - 22, x + 10, y - 34], [x + 26, y - 26, x + 28, y - 2], [x + 32, y + 4, x + 38, y + 2]]);
+        line('#4a403b', 2.5, [[x + 8, y - 46], [x - 16, y - 34], [x - 34, y - 14]]);
+        line('#1f1a18', 5, [[x - 32, y - 11], [x - 17, y - 16]]); line('#1f1a18', 5, [[x + 1, y - 16], [x + 17, y - 11]]);
+      },
+      lip(x, y) { ctx.fillStyle = '#1f1a18'; ctx.fillRect(x - 17, y + 12, 15, 9); }
+    },
+    trump: {
+      chest(sag) {
+        poly([[-30, -174 + sag], [14, -174 + sag], [-10, -104]], '#fff');
+        poly([[-15, -172 + sag], [-1, -172 + sag], [2, -66], [-9, -48], [-20, -66]], '#cf2230');
+        poly([[-32, -174 + sag], [-12, -100], [-42, -128]], '#16223f'); poly([[16, -174 + sag], [-8, -100], [28, -128]], '#16223f');
+      },
+      head(x, y) {
+        curve('#f2cf6b', [x + 40, y + 6], [[x + 56, y - 40, x + 14, y - 54], [x - 34, y - 64, x - 60, y - 34], [x - 48, y - 22, x - 20, y - 24], [x + 18, y - 28, x + 28, y - 6], [x + 30, y + 8, x + 40, y + 6]]);
+        ctx.strokeStyle = '#d3a93f'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(x - 50, y - 36); ctx.quadraticCurveTo(x - 10, y - 52, x + 32, y - 26); ctx.moveTo(x - 34, y - 45); ctx.quadraticCurveTo(x + 8, y - 54, x + 40, y - 18); ctx.stroke();
+        line('#d3a93f', 6, [[x - 32, y - 13], [x - 16, y - 15]]); line('#d3a93f', 6, [[x + 1, y - 15], [x + 17, y - 12]]);
+      }
+    },
+    mao: {
+      chest(sag) {
+        poly([[-32, -178 + sag], [12, -178 + sag], [-2, -156 + sag], [-10, -164 + sag], [-20, -156 + sag]], '#626d77');
+        line('#626d77', 3, [[-10, -160 + sag], [-10, -62]]);
+        for (let i = 0; i < 5; i++) ell(-10, -148 + sag + i * 19, 3.6, 3.6, 0, '#4d565e');
+        for (const px of [-44, 6]) { ctx.strokeStyle = '#626d77'; ctx.lineWidth = 3; ctx.strokeRect(px, -138 + sag, 24, 20); }
+      },
+      head(x, y) {
+        // High forehead, hair swept to the sides
+        curve('#26231f', [x + 40, y + 6], [[x + 54, y - 34, x + 26, y - 48], [x + 6, y - 56, x - 8, y - 44], [x + 14, y - 40, x + 22, y - 20], [x + 26, y + 8, x + 40, y + 6]]);
+        curve('#26231f', [x - 8, y - 44], [[x - 30, y - 50, x - 39, y - 18], [x - 38, y - 8, x - 36, y - 6], [x - 32, y - 30, x - 8, y - 44]]);
+        line('#3a332c', 4, [[x - 31, y - 14], [x - 17, y - 15]]); line('#3a332c', 4, [[x + 1, y - 15], [x + 16, y - 13]]);
+      },
+      lip(x, y) { ell(x - 6, y + 35, 2.6, 2.6, 0, '#6a4a35'); }
+    },
+    kim: {
+      chest(sag) {
+        poly([[-32, -176 + sag], [14, -176 + sag], [-10, -128]], '#ebbd98');
+        line('#1b1b1e', 7, [[-34, -174 + sag], [-10, -126], [18, -82]]); line('#1b1b1e', 7, [[16, -174 + sag], [-10, -126]]);
+        ctx.fillStyle = '#1b1b1e'; ctx.fillRect(-60, -84, 120, 13); poly([[-14, -78], [-4, -78], [-16, -42], [-27, -46]], '#1b1b1e'); poly([[-6, -78], [4, -78], [14, -46], [4, -42]], '#1b1b1e');
+      },
+      head(x, y) {
+        ell(x, y + 14, 42, 32, 0, '#ebbd98');
+        // Shaved sides and a tall block on top
+        curve('#5b524c', [x + 38, y - 2], [[x + 44, y - 26, x + 30, y - 36], [x + 24, y - 20, x + 28, y - 2], [x + 32, y + 2, x + 38, y - 2]]);
+        curve('#17161a', [x - 38, y - 24], [[x - 48, y - 62, x - 10, y - 66], [x + 34, y - 70, x + 42, y - 32], [x + 34, y - 24, x + 26, y - 26], [x - 6, y - 34, x - 38, y - 24]]);
+        line('#17161a', 5, [[x - 31, y - 15], [x - 18, y - 13]]); line('#17161a', 5, [[x + 2, y - 13], [x + 16, y - 15]]);
+      },
+      glasses(x, y) { ctx.strokeStyle = '#26262b'; ctx.lineWidth = 3; ctx.strokeRect(x - 35, y - 11, 21, 16); ctx.strokeRect(x - 1, y - 11, 21, 16); line('#26262b', 3, [[x - 14, y - 5], [x - 1, y - 5]]); }
+    }
+  };
+
   // Feet at 0, 0, facing left.
-  function drawBossBoxer(f) {
-    const suit = '#1f2f57', dark = '#16223f', skin = '#f0b183', hair = '#f2cf6b', tired = f.phase === 'open', bob = Math.sin(time * (tired ? 9 : 4.5)) * 3;
-    const wind = f.phase === 'windup' ? 1 : 0, swing = f.phase === 'swing' || f.phase === 'back' ? 1 : 0, sag = tired ? 14 : 0;
-    ctx.strokeStyle = dark; ctx.lineWidth = 36; ctx.lineCap = 'butt';
-    ctx.beginPath(); ctx.moveTo(24, -78); ctx.lineTo(32, -8); ctx.stroke();
-    ctx.strokeStyle = suit; ctx.beginPath(); ctx.moveTo(-20, -78); ctx.lineTo(-28, -8); ctx.stroke();
-    ell(26, -5, 27, 10, 0, '#15171b'); ell(-34, -5, 27, 10, 0, '#15171b');
-    if (tired) arm(36, -146, 58, -84 + bob, dark, '#2a62b8', 1); else arm(36, -146, -48, -152 + bob, dark, '#1d4a91', 1);
-    // Jacket, shirt and long tie
-    ctx.fillStyle = suit;
+  function drawBoss(f) {
+    const id = f.boss.id, c = LOOKS[id], d = DETAILS[id], tired = f.phase === 'open', bob = Math.sin(time * (tired ? 9 : 4.5)) * 3;
+    const wind = f.phase === 'windup', swing = f.phase === 'swing' || f.phase === 'back', high = f.move === 'high', sag = tired ? 14 : 0;
+    const kicks = id === 'mao' || id === 'kim', limb = (pts, color, w) => { ctx.lineJoin = 'round'; line(color, w, pts); };
+    const hand = c.gloves || c.skin, size = c.gloves ? 1 : 0.72;
+    // Legs
+    limb([[22, -80], [30, -14]], c.dark === '#d6d5cd' ? c.dark : c.legs, 34);
+    ell(26, -5, 27, 10, 0, c.shoes);
+    if (kicks && wind) { limb([[-18, -80], high ? [-62, -104] : [-52, -70], high ? [-40, -58] : [-30, -28]], c.legs, 32); ell(high ? -48 : -40, high ? -48 : -18, 24, 10, 0.3, c.shoes); }
+    else if (kicks && swing) { const tx = high ? -168 : -172, ty = high ? -176 : -20; limb([[-14, -84], [tx, ty]], c.legs, 32); ell(tx - 14, ty - 4, 13, 24, high ? 0.3 : 0.1, c.shoes); }
+    else { limb([[-20, -80], [-28, -14]], c.legs, 34); ell(-34, -5, 27, 10, 0, c.shoes); }
+    // Far arm
+    if (tired) arm(34, -146, 58, -84 + bob, c.dark, c.gloves ? '#2a62b8' : c.shade, size);
+    else if (id === 'stalin' && swing) arm(20, -146, -140, high ? -206 : -52, c.dark, c.shade, size);
+    else if (id === 'stalin') arm(34, -146, wind ? 10 : -50, wind ? -226 : -176 + bob, c.dark, c.shade, size);
+    else if (kicks) arm(34, -146, 74, -176 + bob, c.dark, c.shade, size);
+    else if (id === 'hitler') arm(34, -146, 58, -92, c.dark, c.shade, size); // hand on hip
+    else arm(36, -146, -48, -152 + bob, c.dark, '#1d4a91', size);
+    // Body
+    ctx.save(); ctx.scale(c.wide, 1);
+    ctx.fillStyle = c.coat;
     ctx.beginPath(); ctx.moveTo(-40, -168 + sag); ctx.quadraticCurveTo(0, -182 + sag, 44, -168 + sag); ctx.quadraticCurveTo(66, -110, 54, -58); ctx.lineTo(-52, -58); ctx.quadraticCurveTo(-68, -112, -40, -168 + sag); ctx.fill();
-    poly([[-30, -174 + sag], [14, -174 + sag], [-10, -104]], '#fff');
-    poly([[-15, -172 + sag], [-1, -172 + sag], [2, -66], [-9, -48], [-20, -66]], '#cf2230');
-    poly([[-32, -174 + sag], [-12, -100], [-42, -128]], dark); poly([[16, -174 + sag], [-8, -100], [28, -128]], dark);
+    d.chest(sag);
+    ctx.restore();
     // Head
-    const hx = -8, hy = -212 + sag + bob;
-    ell(hx + 4, hy + 32, 24, 16, 0, '#dc9a6c');
-    ell(hx + 34, hy + 4, 8, 11, 0, '#dc9a6c');
-    ell(hx, hy, 38, 43, 0, skin);
-    ell(hx - 4, hy + 25, 27, 16, 0, skin);
-    ctx.fillStyle = hair;
-    ctx.beginPath(); ctx.moveTo(hx + 40, hy + 6); ctx.quadraticCurveTo(hx + 56, hy - 40, hx + 14, hy - 54); ctx.quadraticCurveTo(hx - 34, hy - 64, hx - 60, hy - 34);
-    ctx.quadraticCurveTo(hx - 48, hy - 22, hx - 20, hy - 24); ctx.quadraticCurveTo(hx + 18, hy - 28, hx + 28, hy - 6); ctx.quadraticCurveTo(hx + 30, hy + 8, hx + 40, hy + 6); ctx.fill();
-    ctx.strokeStyle = '#d3a93f'; ctx.lineWidth = 3; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(hx - 50, hy - 36); ctx.quadraticCurveTo(hx - 10, hy - 52, hx + 32, hy - 26); ctx.moveTo(hx - 34, hy - 45); ctx.quadraticCurveTo(hx + 8, hy - 54, hx + 40, hy - 18); ctx.stroke();
-    ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(hx - 32, hy - 13); ctx.lineTo(hx - 16, hy - 15); ctx.moveTo(hx + 1, hy - 15); ctx.lineTo(hx + 17, hy - 12); ctx.stroke();
-    ctx.strokeStyle = '#2b2320'; ctx.lineWidth = 3.5;
-    if (f.hurt > 0 || f.phase === 'down') { ctx.beginPath(); for (const x of [hx - 24, hx + 9]) { ctx.moveTo(x - 5, hy - 8); ctx.lineTo(x + 5, hy + 2); ctx.moveTo(x + 5, hy - 8); ctx.lineTo(x - 5, hy + 2); } ctx.stroke(); }
-    else for (const x of [hx - 24, hx + 9]) { ell(x, hy - 3, 7, 5, 0, '#fff'); ell(x - 2, hy - 3, 3, 3.6, 0, '#35506b'); }
-    ctx.strokeStyle = '#d08a5c'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(hx - 10, hy - 2); ctx.quadraticCurveTo(hx - 22, hy + 10, hx - 9, hy + 12); ctx.stroke();
-    if (tired || f.hurt > 0 || f.phase === 'down') ell(hx - 9, hy + 26, 9, 7, 0, '#7d2f3b');
-    else { ctx.strokeStyle = '#a9553f'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(hx - 21, hy + 25); ctx.quadraticCurveTo(hx - 9, hy + 20, hx + 4, hy + 25); ctx.stroke(); }
-    if (tired) for (let i = 0; i < 3; i++) ell(hx + 48 + i * 9, hy - 24 + i * 15 + ((time * 40) % 14), 3.5, 5.5, 0, '#8fdcf5');
-    // Punching arm
-    if (tired) arm(-30, -146, -56, -86 - bob, suit, '#2f6fd0', 1);
-    else if (wind) arm(-20, -148, 62, -182 + bob, suit, '#2f6fd0', 1.15);
-    else arm(-26, -148, -66 - swing * 104, -132 - swing * 56 + (swing ? 0 : bob), suit, '#2f6fd0', 1 + swing * 0.2);
+    const x = -8, y = -212 + sag + bob;
+    ell(x + 4, y + 32, 24, 16, 0, c.shade); ell(x + 34, y + 4, 8, 11, 0, c.shade); ell(x, y, 38, 43, 0, c.skin); ell(x - 4, y + 25, 27, 16, 0, c.skin);
+    d.head(x, y);
+    if (f.hurt > 0 || f.phase === 'down') for (const e of [x - 24, x + 9]) { line('#2b2320', 3.5, [[e - 5, y - 8], [e + 5, y + 2]]); line('#2b2320', 3.5, [[e + 5, y - 8], [e - 5, y + 2]]); }
+    else for (const e of [x - 24, x + 9]) { ell(e, y - 3, 7, 5, 0, '#fff'); ell(e - 2, y - 3, 3, 3.6, 0, id === 'trump' || id === 'hitler' ? '#35506b' : '#3a2a20'); }
+    if (d.glasses) d.glasses(x, y);
+    ctx.strokeStyle = c.shade; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(x - 10, y - 2); ctx.quadraticCurveTo(x - 22, y + 10, x - 9, y + 12); ctx.stroke();
+    if (tired || f.hurt > 0 || f.phase === 'down') ell(x - 9, y + 27, 9, 6, 0, '#7d2f3b');
+    else { ctx.strokeStyle = '#a9553f'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(x - 21, y + 27); ctx.quadraticCurveTo(x - 9, y + 22, x + 4, y + 27); ctx.stroke(); }
+    if (d.lip) d.lip(x, y);
+    if (tired) for (let i = 0; i < 3; i++) ell(x + 50 + i * 9, y - 24 + i * 15 + ((time * 40) % 14), 3.5, 5.5, 0, '#8fdcf5');
+    // Near arm
+    let hx = -66, hy = -132 + bob;
+    if (tired) { hx = -56; hy = -86 - bob; }
+    else if (id === 'stalin') { if (wind) { hx = high ? -30 : -74; hy = high ? -232 : -70; } else if (swing) { hx = -158; hy = high ? -186 : -34; } else { hx = -78; hy = -160 - bob; } }
+    else if (kicks) { hx = wind || swing ? -44 : -76; hy = -166 + bob; }
+    else if (wind) { hx = id === 'hitler' ? 10 : 62; hy = high ? -182 + bob : -96 + bob; }
+    else if (swing) { hx = id === 'hitler' ? -96 : -170; hy = id === 'hitler' ? (high ? -168 : -84) : high ? -188 : -40; }
+    if (id === 'hitler') {
+      // A wobbly practice sword with a cork on the tip
+      const tip = tired ? [hx - 34, hy + 74] : swing ? [-190, high ? -192 : -22] : wind ? [hx - 88, hy + (high ? -26 : 34)] : [hx - 84, hy - 44], k = Math.sin(time * 16) * (swing ? 1 : 6);
+      ctx.strokeStyle = '#d9e2e8'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(hx, hy); ctx.quadraticCurveTo((hx + tip[0]) / 2, (hy + tip[1]) / 2 + k * 2, tip[0], tip[1] + k); ctx.stroke();
+      ell(tip[0], tip[1] + k, 8, 7, 0, '#c98f52');
+      arm(-26, -148, hx, hy, c.coat, hand, size);
+      ell(hx - 12, hy, 7, 19, tired ? 0.9 : 0.15, '#d8b24a');
+    } else arm(-26, -148, hx, hy, c.coat, hand, size * (swing && !kicks ? 1.2 : 1));
   }
 
   function drawFight() {
     const f = fight, cx = W / 2, fy = Math.min(H * 0.76, H / 2 + 150), down = f.phase === 'down', lost = f.phase === 'lost';
     const g = ctx.createLinearGradient(0, 0, 0, fy);
-    g.addColorStop(0, '#151a46'); g.addColorStop(1, '#e27a6e');
+    g.addColorStop(0, f.boss.sky[0]); g.addColorStop(1, f.boss.sky[1]);
     ctx.fillStyle = g; ctx.fillRect(-20, -20, W + 40, H + 40);
     ctx.fillStyle = '#dff'; for (let i = 0; i < 40; i++) ctx.fillRect((i * 137.5) % W, (i * 53) % (fy * 0.5), 2, 2);
     for (let i = 0; i < 6; i++) { const x = (i * (W + 200)) / 6 - 80, h = 60 + (i * 41) % 60; poly([[x, fy - 40], [x + 60, fy - 40 - h * 0.7], [x + 110, fy - 40 - h], [x + 170, fy - 40 - h * 0.5], [x + 250, fy - 40]], '#74528a'); }
@@ -1065,8 +1276,12 @@
 
     const fall = (t, len) => clamp((len - t) * 3, 0, 1);
     ell(cx - 105, fy + 4, 66, 10, 0, 'rgba(30,70,100,.22)'); ell(cx + 105, fy + 4, 66, 10, 0, 'rgba(30,70,100,.22)');
-    ctx.save(); ctx.translate(cx + 105 + (f.hurt > 0 ? 14 : 0), fy); ctx.rotate(down ? fall(f.t, 2) * 1.35 : f.hurt > 0 ? 0.14 : f.phase === 'windup' ? 0.08 : 0); drawBossBoxer(f); ctx.restore();
-    ctx.save(); ctx.translate(cx - 105 - (f.stun > 0 ? 12 : 0), fy); ctx.rotate(lost ? -fall(f.t, 1.6) * 1.35 : f.stun > 0 ? -0.14 : 0); drawBearBoxer(f); ctx.restore();
+    const slam = f.boss.style === 'wrestling' && f.hurt > 0 && !down ? (f.power > 0 ? 1 - f.power / 0.5 : 1 - f.hurt / 0.25) : -1;
+    if (slam >= 0) {
+      const h = Math.sin(clamp(slam, 0, 1) * Math.PI);
+      ctx.save(); ctx.translate(cx + 105 - h * 14, fy - h * (f.power > 0 ? 92 : 30)); ctx.translate(0, -110); ctx.rotate(f.power > 0 ? clamp(slam, 0, 1) * TAU : h * 0.4); ctx.translate(0, 110); drawBoss(f); ctx.restore();
+    } else { ctx.save(); ctx.translate(cx + 105 + (f.hurt > 0 ? 14 : 0), fy); ctx.rotate(down ? fall(f.t, 2) * 1.35 : f.hurt > 0 ? 0.14 : f.phase === 'windup' ? 0.08 : f.phase === 'swing' && f.move === 'low' && f.boss.id !== 'mao' && f.boss.id !== 'kim' ? -0.16 : 0); drawBoss(f); ctx.restore(); }
+    ctx.save(); ctx.translate(cx - 105 - (f.stun > 0 ? 12 : 0), fy - f.air * 92); ctx.rotate(lost ? -fall(f.t, 1.6) * 1.35 : f.stun > 0 ? -0.14 : 0); drawBearBoxer(f); ctx.restore();
     if (down || lost) {
       const sx = down ? cx + 300 : cx - 300;
       for (let i = 0; i < 5; i++) { const a = time * 3 + (i * TAU) / 5, x = clamp(sx, 60, W - 60) + Math.cos(a) * 50, y = fy - 70 + Math.sin(a) * 15; ctx.fillStyle = '#ffd75e'; ctx.beginPath(); for (let k = 0; k < 10; k++) { const r = k % 2 ? 5 : 12, b = (k * Math.PI) / 5 - Math.PI / 2; ctx.lineTo(x + Math.cos(b) * r, y + Math.sin(b) * r); } ctx.fill(); }
@@ -1075,18 +1290,18 @@
     ctx.textBaseline = 'middle';
     const font = (px) => { ctx.font = `700 ${px}px ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif`; };
     const top = 92, bw = Math.min(300, W / 2 - 40);
-    font(20); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText('Polar Bear', 24, top); ctx.textAlign = 'right'; ctx.fillText(BOSS.name, W - 24, top);
-    for (let i = 0; i < BOSS.hearts; i++) {
+    font(20); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText('Polar Bear', 24, top); ctx.textAlign = 'right'; ctx.fillText(`${f.boss.name}, ${f.boss.style}`, W - 24, top);
+    for (let i = 0; i < FIGHT.hearts; i++) {
       const x = 38 + i * 36, y = top + 28; ctx.fillStyle = i < f.hearts ? '#ff5a63' : 'rgba(255,255,255,.25)';
       ctx.beginPath(); ctx.moveTo(x, y + 12); ctx.bezierCurveTo(x - 24, y - 6, x - 9, y - 19, x, y - 6); ctx.bezierCurveTo(x + 9, y - 19, x + 24, y - 6, x, y + 12); ctx.fill();
     }
     ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(W - 24 - bw, top + 16, bw, 20);
-    ctx.fillStyle = '#ffd75e'; const hw = (bw * Math.max(0, f.health)) / BOSS.health; ctx.fillRect(W - 24 - hw, top + 16, hw, 20);
+    ctx.fillStyle = '#ffd75e'; const hw = (bw * Math.max(0, f.health)) / f.boss.health; ctx.fillRect(W - 24 - hw, top + 16, hw, 20);
     // Signs
     ctx.textAlign = 'center';
     if (f.phase === 'windup') {
       const y = fy - 306, k = 1 + Math.sin(time * 20) * 0.06;
-      ctx.save(); ctx.translate(cx, y + 30); ctx.scale(k, k); ctx.fillStyle = '#d3202d'; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(-74, -26, 148, 52, 16); else ctx.rect(-74, -26, 148, 52); ctx.fill(); font(30); ctx.fillStyle = '#fff'; ctx.fillText('Duck!', 0, 2); ctx.restore();
+      ctx.save(); ctx.translate(cx, y + 30); ctx.scale(k, k); ctx.fillStyle = f.move === 'high' ? '#d3202d' : '#1c5fc4'; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(-74, -26, 148, 52, 16); else ctx.rect(-74, -26, 148, 52); ctx.fill(); font(30); ctx.fillStyle = '#fff'; ctx.fillText(f.move === 'high' ? 'Duck!' : 'Jump!', 0, 2); ctx.restore();
     } else if (f.noteT > 0) {
       font(36); ctx.lineWidth = 8; ctx.lineJoin = 'round'; ctx.strokeStyle = '#0d2b3e'; ctx.strokeText(f.note, cx, fy - 276); ctx.fillStyle = '#ffd75e'; ctx.fillText(f.note, cx, fy - 276);
     }
@@ -1126,5 +1341,5 @@
   requestAnimationFrame(frame);
 
   // Used by the browser play-test to run the game faster than real time.
-  window.gameTest = { step, draw, startStage, startChase, startBoss, duck, punch, get: () => ({ fight, state, paused, stage, correct, eaten, grade, W, H, bear, seals, foe, traps, blood, total, shields, fast, double, stuck, safe }), grant(i) { bonusCount = i; bonusDue = 1; return giveBonus(); }, floorY };
+  window.gameTest = { step, draw, startStage, startChase, startBoss, duck, jump, punch, setStage(n) { stage = n; }, get: () => ({ fight, state, paused, stage, correct, eaten, grade, W, H, bear, seals, foe, traps, blood, total, shields, fast, double, stuck, safe }), grant(i) { bonusCount = i; bonusDue = 1; return giveBonus(); }, floorY };
 })();

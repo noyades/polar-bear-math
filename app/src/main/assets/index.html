@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Polar Bear Math</title>
-<meta name="claude:search" content="A side-scrolling math game for primary school children. The player drags a polar bear through an illustrated arctic sea to eat seals, answers multiple-choice questions for grades 1 to 6, and after a wrong answer dodges that stage's villain: orca, walrus, giant squid, shark or giant crab. Later stages add traps, and every ten seals earn a bonus, and a cartoon boxing match is the boss level. Also: educational arcade game, math practice, swimming game.">
+<meta name="claude:search" content="A side-scrolling math game for primary school children. The player drags a polar bear through an illustrated arctic sea to eat seals, answers multiple-choice questions for grades 1 to 6, and after a wrong answer dodges that stage's villain: orca, walrus, giant squid, shark or giant crab. Later stages add traps, and every ten seals earn a bonus, and every stage ends in a slapstick cartoon boss fight. Also: educational arcade game, math practice, swimming game.">
 <style>
   :root {
     --ink: #0d2b3e; --ice: #eef7f8; --ice-edge: #b9d9e0; --buoy: #e8641b; --buoy-dark: #b0450b;
@@ -35,9 +35,13 @@
     border-radius: 12px; padding: 4px 12px; font-weight: 700; font-size: 15px; pointer-events: none; }
   @media (max-width: 720px) { #hud { gap: 6px; } #hud .chip { padding: 5px 8px; font-size: 13px; } #hud #stageChip { display: none; } }
   #hud.boss #starChip, #hud.boss #sealChip, #hud.boss #bonusChip { display: none; }
-  #fight { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; pointer-events: none;
+  #fight { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none;
     padding: 0 calc(18px + env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left)); }
   #fight .btn { pointer-events: auto; touch-action: none; width: min(24vw, 170px); min-height: 76px; }
+  #fight div { display: grid; gap: 12px; }
+  #fight div .btn { min-height: 62px; }
+  #jump { color: #17509f; }
+  #duck { color: #ab1723; }
   #boss { margin-top: 10px; min-height: 44px; padding-block: 6px; font-size: 17px; }
   #toast { position: fixed; top: 22%; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff;
     padding: 10px 22px; border-radius: 14px; font-weight: 700; font-size: clamp(18px, 5vh, 28px); text-align: center;
@@ -85,7 +89,10 @@
 </div>
 <div id="powers" hidden></div>
 <div id="fight" hidden>
-  <button class="btn" id="duck">Duck</button>
+  <div>
+    <button class="btn" id="jump">Jump</button>
+    <button class="btn" id="duck">Duck</button>
+  </div>
   <button class="btn main" id="punch">Punch</button>
 </div>
 <div id="toast" role="status"></div>
